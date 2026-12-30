@@ -219,4 +219,20 @@ PROGRESS.md         live checklist and session log
 
 ## Post-mortem
 
-<!-- TO BE WRITTEN BY THE AUTHOR. Empty on purpose. -->
+The evals passed 15/15 on the first full run. That does not mean the build was clean. These are the things that broke on the way.
+
+**What failed and how I fixed it**
+
+- The electronics addendum did not apply. Its effective date was written as "1 November 2026", and the parser wanted `2026-11-01`, so the window stayed at 30 days instead of 15. I fixed the date line in the policy file.
+- The precedence numbers in code did not match `policies/precedence.md`. Each category policy had its own number instead of sharing rank 6. I made `RANK` match the document, and a test now checks both.
+- "The shipment was cancelled" was read as a cancellation request, so `ORD-1902` was refused. I changed the reason parser to treat a cancelled shipment as not delivered.
+- "I don't know" was not triggered for "refund window for automobiles", because too many words matched. I raised the term coverage threshold to 0.7.
+- The LLM tool loop sent tool results without `tool_call_id`. A real provider would reject that request and fall back to the rules planner without telling anyone. I found it with a local stand-in API, fixed the transcript in `app/agent.py`, and added 10 tests.
+
+**What I would improve next**
+
+- Set the API keys, check the model names in the consoles, and run the evals with `--live-llm`. I could not check the live Gemini and Groq APIs during the build.
+- View the page in a real browser and on a phone. I tested the API, not the layout.
+- Replace the coverage threshold for "I don't know" with something that handles more phrasings. It is tuned to this policy set and can refuse a valid question.
+- Support partial refunds, count working days for the delivery SLA, and give each visitor their own demo data.
+
