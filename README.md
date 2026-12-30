@@ -123,7 +123,7 @@ Unit tests (rules, tools, retrieval, agent, API):
 .venv/Scripts/python -m pytest -q
 ```
 
-Last run: **66 passed**.
+Last run: **76 passed**. This includes 10 tests for the LLM client and agent tool loop, run against a local stand-in API that speaks the OpenAI-compatible chat format.
 
 Evals (15 cases, 3 per group, one command, fresh temporary database per case):
 
@@ -168,7 +168,7 @@ policies/
   refund.md, refund_addendum.md, shipping_sla.md, fraud_escalation.md,
   warranty.md, regional_exceptions.md, account_tiers.md, cancellation.md,
   returns.md, damaged_goods.md, payments.md, precedence.md
-tests/              pytest suite (rules, tools, retrieval, agent, API)
+tests/              pytest suite (rules, tools, retrieval, agent, API, LLM path)
 evals/
   cases.py          15 eval cases
   run_evals.py      eval runner
@@ -182,7 +182,7 @@ PROGRESS.md         live checklist and session log
 
 ## Known limitations
 
-- **Language model not run in this environment.** No provider key was set during the build, so the LLM path is implemented and guarded with fallbacks but was not exercised against Gemini or Groq. All tests and evals ran through the deterministic planner. Run with a key and `--live-llm` once to confirm the provider path.
+- **Language model not run against the live providers.** No provider key was set and web access was unavailable during the build, so the model names in the consoles were not checked (`gemini-3.5-flash-lite`, `llama-3.3-70b-versatile` are the names given in the plan). The LLM path was tested against a local stand-in API that enforces the OpenAI-compatible tool protocol. That test found a real bug: tool results were sent without a `tool_call_id`, which would have made providers reject the request and push every message to the rules planner. This is fixed, and the LLM-path tests pass against the stand-in. Live Gemini and Groq were not called. Check the model names in the consoles and run `python evals/run_evals.py --live-llm` with a key once.
 - **Evaluators share one demo database.** A refund made by one visitor stays visible to the next until someone clicks Reset demo data.
 - **Whole-order refunds only.** Partial refunds are not supported (`Cancellation Policy §4`).
 - **Running days are approximated.** The late-delivery SLA check counts calendar days, not working days.

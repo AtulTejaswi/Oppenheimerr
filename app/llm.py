@@ -87,10 +87,15 @@ def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int 
                 notes.append(f"{provider['name']}: network error {type(exc).__name__}")
                 break
             if response.status_code == 200:
-                payload = response.json()
+                try:
+                    payload = response.json()
+                except ValueError:
+                    notes.append(f"{provider['name']}: response was not JSON")
+                    break
                 choices = payload.get("choices") or []
-                if choices:
-                    return choices[0].get("message", {}), provider["name"]
+                message = choices[0].get("message") if choices else None
+                if isinstance(message, dict):
+                    return message, provider["name"]
                 notes.append(f"{provider['name']}: empty response")
                 break
             if response.status_code == 429 or response.status_code >= 500:

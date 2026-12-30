@@ -109,7 +109,7 @@ LLM (`app/llm.py`) is optional: Gemini first, Groq fallback, OpenAI-compatible H
 | `app/static/style.css` | minimal plain styles, phone layout |
 | `app/static/app.js` | chat calls, approval pop-up, tables, chaos toggle, reset |
 | `policies/*.md` | 12 policy documents (11 policies + precedence) |
-| `tests/*.py` | 66 pytest tests |
+| `tests/*.py` | 76 pytest tests, including `test_llm.py` (LLM client and tool loop against a local stand-in API) |
 | `evals/cases.py` | 15 eval cases, 3 per group |
 | `evals/run_evals.py` | eval runner, writes `evals/results/latest.json` |
 | `requirements.txt` | pinned dependencies |
@@ -216,4 +216,5 @@ Deploy: GitHub public repo -> Render Blueprint (`render.yaml`) -> set `GEMINI_AP
 - **Abstention by BM25 score + term coverage.** `MIN_COVERAGE = 0.7`, `MIN_SCORE = 1.0` in `app/agent.py`. Tuned against the 15 eval cases; documented as a limitation.
 - **LLM output citation check.** Any `Title §N` in a model reply must map to a section that was passed to the model; otherwise the deterministic reply is used.
 - **Reset demo data wipes every table and re-seeds.** Evaluators share one database, so this button exists with its own confirmation modal.
+- **Valid tool transcript for OpenAI-compatible providers.** Tool result messages carry `tool_call_id` and `name` matching the assistant tool call. After a deterministic-planner step, the next LLM call starts from a fresh transcript with a short tool-result summary, because a tool message without a matching assistant tool call is rejected with HTTP 400. Found by `tests/test_llm.py` against a local stand-in API.
 - **`docs/brief/` not present in this folder.** The brief PDFs were not in the workspace at build time. This file copies sections 3 and 5 of the master prompt instead.

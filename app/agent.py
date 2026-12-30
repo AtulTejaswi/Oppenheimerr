@@ -292,25 +292,54 @@ def _loop_terminal(results: dict) -> bool:
 
 
 def _llm_next_step(messages: list[dict]):
-    """Ask the LLM for the next tool call. Returns ((name, args), provider) or (None, note)."""
+    """Ask the LLM for the next tool call.
+
+    Returns ((name, args, call_id), provider) or (None, note).
+    """
     response, provider = llm.chat(messages, tools=TOOL_SCHEMAS, max_tokens=200)
     if response is None:
         return None, provider
     calls = response.get("tool_calls") or []
     if not calls:
         return None, provider
-    fn = calls[0].get("function") or {}
+    call = calls[0]
+    fn = call.get("function") or {}
     name = fn.get("name", "")
     if name not in ("lookup_order", "check_eligibility", "propose_refund"):
         return None, provider
-    try:
-        args = json.loads(fn.get("arguments") or "{}")
-    except json.JSONDecodeError:
-        return None, provider
+    raw_args = fn.get("arguments")
+    if isinstance(raw_args, dict):
+        args = raw_args
+    else:
+        try:
+            args = json.loads(raw_args or "{}")
+        except (json.JSONDecodeError, TypeError):
+            return None, provider
     if not isinstance(args, dict):
         return None, provider
-    messages.append({"role": "assistant", "content": None, "tool_calls": [calls[0]]})
-    return (name, args), provider
+    call_id = call.get("id") or ("call_" + uuid.uuid4().hex[:8])
+    assistant_call = {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(args)},
+    }
+    messages.append({"role": "assistant", "content": response.get("content"), "tool_calls": [assistant_call]})
+    return (name, args, call_id), provider
+
+
+def _results_summary(results: dict) -> dict:
+    """Short, safe summary of tool results for a fresh LLM transcript."""
+    summary: dict = {}
+    if "lookup_order" in results:
+        summary["lookup_order"] = {"found": bool(results["lookup_order"].get("found"))}
+    if "eligibility" in results:
+        summary["eligibility"] = {
+            "eligible": bool(results["eligibility"].get("eligible")),
+            "amount_paise": int(results["eligibility"].get("amount_paise", 0)),
+        }
+    if "propose_refund" in results:
+        summary["propose_refund"] = {"created": bool(results["propose_refund"].get("created"))}
+    return summary
 
 
 def run_tool_loop(conn, session_id: str, order_id: str, reason: str, revision: int, user_text: str, llm_on: bool) -> dict:
@@ -323,17 +352,33 @@ def run_tool_loop(conn, session_id: str, order_id: str, reason: str, revision: i
     results: dict = {}
     tool_calls: list[str] = []
     llm_used = "rules"
+    goal = f"Customer message: {user_text}\nOrder ID: {order_id}\nRefund reason: {reason}"
     messages: list[dict] = [
         {"role": "system", "content": TOOL_SYSTEM_PROMPT},
-        {"role": "user", "content": f"Customer message: {user_text}\nOrder ID: {order_id}\nRefund reason: {reason}"},
+        {"role": "user", "content": goal},
     ]
+    # True after a step came from the deterministic planner. The next LLM call
+    # then starts from a fresh transcript, so tool messages always follow a
+    # matching assistant tool call (OpenAI-compatible providers require this).
+    transcript_dirty = False
     steps = 0
     while steps < config.MAX_AGENT_STEPS:
         steps += 1
         step = None
+        call_id = None
+        from_llm = False
         if llm_on and not _loop_terminal(results):
-            step, provider = _llm_next_step(messages)
-            if step is not None:
+            if transcript_dirty:
+                messages = [
+                    {"role": "system", "content": TOOL_SYSTEM_PROMPT},
+                    {"role": "user", "content": goal + "\nTool results so far: " + json.dumps(_results_summary(results))},
+                ]
+                transcript_dirty = False
+            llm_step, provider = _llm_next_step(messages)
+            if llm_step is not None:
+                name, args, call_id = llm_step
+                step = (name, args)
+                from_llm = True
                 llm_used = provider
         if step is None:
             step = _rule_next_step(results, order_id, reason)
@@ -354,7 +399,12 @@ def run_tool_loop(conn, session_id: str, order_id: str, reason: str, revision: i
         except ToolError as exc:
             result = {"error": str(exc)}
         tool_calls.append(name)
-        messages.append({"role": "tool", "content": json.dumps(result)[:4000]})
+        if from_llm and call_id:
+            messages.append(
+                {"role": "tool", "tool_call_id": call_id, "name": name, "content": json.dumps(result)[:4000]}
+            )
+        else:
+            transcript_dirty = True
         if name == "lookup_order":
             results["lookup_order"] = result
         elif name == "check_eligibility":
