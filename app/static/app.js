@@ -3,6 +3,7 @@
 const messagesEl = document.getElementById("messages");
 const composerEl = document.getElementById("composer");
 const inputEl = document.getElementById("message-input");
+const sendBtn = document.getElementById("send-btn");
 const chaosToggle = document.getElementById("chaos-toggle");
 const approvalModal = document.getElementById("approval-modal");
 const resetModal = document.getElementById("reset-modal");
@@ -33,8 +34,8 @@ function addMessage(role, text, meta) {
     metaEl.className = "meta";
     meta.forEach((item) => {
       const tag = document.createElement("span");
-      tag.className = "tag";
-      tag.textContent = item;
+      tag.className = "tag " + (item.kind || "tag-tool");
+      tag.textContent = item.text;
       metaEl.appendChild(tag);
     });
     div.appendChild(metaEl);
@@ -45,14 +46,15 @@ function addMessage(role, text, meta) {
 
 function renderAssistant(data) {
   const meta = [];
-  if (data.citations && data.citations.length) {
-    data.citations.forEach((c) => meta.push(c.label));
-  }
+  (data.citations || []).forEach((c) => meta.push({ kind: "tag-cite", text: c.label }));
   if (data.tool_calls && data.tool_calls.length) {
-    meta.push("tools: " + data.tool_calls.join(", "));
+    meta.push({ kind: "tag-tool", text: "tools: " + data.tool_calls.join(", ") });
   }
   if (data.llm && data.llm !== "rules") {
-    meta.push("llm: " + data.llm);
+    meta.push({ kind: "tag-llm", text: "llm: " + data.llm });
+  }
+  if (data.escalated) {
+    meta.push({ kind: "tag-tool", text: "escalated" });
   }
   addMessage("assistant", data.reply, meta);
 }
@@ -73,11 +75,16 @@ async function postJson(url, body) {
   return data;
 }
 
+function setBusy(value) {
+  busy = value;
+  if (sendBtn) sendBtn.disabled = value;
+}
+
 async function sendMessage(text) {
   if (busy) return;
   const clean = (text || "").trim();
   if (!clean) return;
-  busy = true;
+  setBusy(true);
   inputEl.value = "";
   addMessage("user", clean);
   if (!sessionId) rememberSession(newSessionId());
@@ -92,7 +99,7 @@ async function sendMessage(text) {
   } catch (err) {
     addMessage("assistant", "Network error. Please try again.");
   }
-  busy = false;
+  setBusy(false);
   inputEl.focus();
 }
 
@@ -121,13 +128,10 @@ function closeApproval() {
 }
 
 async function decideProposal(confirmIt) {
-  if (!currentProposal) return;
+  if (!currentProposal || busy) return;
   const proposal = currentProposal;
   closeApproval();
-  const btnId = confirmIt ? "approval-confirm" : "approval-cancel";
-  const original = document.getElementById(btnId).textContent;
-  if (busy) return;
-  busy = true;
+  setBusy(true);
   try {
     const url = "/api/proposals/" + encodeURIComponent(proposal.proposal_id) + (confirmIt ? "/confirm" : "/decline");
     const data = await postJson(url, {});
@@ -137,16 +141,23 @@ async function decideProposal(confirmIt) {
   } catch (err) {
     addMessage("assistant", "Network error while contacting the server.");
   }
-  busy = false;
-  document.getElementById(btnId).textContent = original;
+  setBusy(false);
 }
 
 function formatDate(value) {
   return value ? String(value).slice(0, 10) : "-";
 }
 
+function badge(text, className) {
+  const span = document.createElement("span");
+  span.className = "badge " + className;
+  span.textContent = text;
+  return span;
+}
+
 function renderState(state) {
   chaosToggle.checked = !!state.chaos_mode;
+
   const refundBody = document.querySelector("#refunds-table tbody");
   refundBody.textContent = "";
   if (!state.refunds || state.refunds.length === 0) {
@@ -160,13 +171,17 @@ function renderState(state) {
   } else {
     state.refunds.forEach((r) => {
       const tr = document.createElement("tr");
-      const cells = [r.refund_id, r.order_id, r.amount_label, r.reason.replace(/_/g, " ")];
-      cells.forEach((value, idx) => {
-        const td = document.createElement("td");
-        td.textContent = value;
-        if (idx === 0 || idx === 1) td.className = "mono";
-        tr.appendChild(td);
-      });
+      const idTd = document.createElement("td");
+      idTd.className = "mono";
+      idTd.textContent = r.refund_id;
+      const orderTd = document.createElement("td");
+      orderTd.className = "mono";
+      orderTd.textContent = r.order_id;
+      const amountTd = document.createElement("td");
+      amountTd.textContent = r.amount_label;
+      const reasonTd = document.createElement("td");
+      reasonTd.appendChild(badge(r.reason.replace(/_/g, " "), "badge-reason"));
+      tr.append(idTd, orderTd, amountTd, reasonTd);
       refundBody.appendChild(tr);
     });
   }
@@ -176,19 +191,18 @@ function renderState(state) {
   (state.orders || []).forEach((o) => {
     const tr = document.createElement("tr");
     if (o.has_refund) tr.className = "refunded";
-    const cells = [
-      o.order_id,
-      o.item + " (" + formatDate(o.delivered_at) + ")",
-      o.status,
-      o.total_paid_label,
-      o.tier + " / " + o.region,
-    ];
-    cells.forEach((value, idx) => {
-      const td = document.createElement("td");
-      td.textContent = value;
-      if (idx === 0) td.className = "mono";
-      tr.appendChild(td);
-    });
+    const orderTd = document.createElement("td");
+    orderTd.className = "mono";
+    orderTd.textContent = o.order_id;
+    const itemTd = document.createElement("td");
+    itemTd.textContent = o.item + " (" + formatDate(o.delivered_at) + ")";
+    const statusTd = document.createElement("td");
+    statusTd.appendChild(badge(o.status, "badge-" + o.status));
+    const totalTd = document.createElement("td");
+    totalTd.textContent = o.total_paid_label;
+    const accountTd = document.createElement("td");
+    accountTd.textContent = o.tier + " / " + o.region;
+    tr.append(orderTd, itemTd, statusTd, totalTd, accountTd);
     ordersBody.appendChild(tr);
   });
 }
@@ -253,16 +267,13 @@ const PRESETS = {
 };
 
 async function runPreset(name) {
+  if (busy) return;
   if (name === "chaos503" || name === "chaosTimeout") {
     if (!chaosToggle.checked) {
       const data = await postJson("/api/chaos", { enabled: true });
       chaosToggle.checked = !!data.chaos_mode;
       addMessage("system", "Chaos Mode was turned ON for this preset.");
     }
-  }
-  if (name === "missingId") {
-    await sendMessage(PRESETS.missingId);
-    return;
   }
   await sendMessage(PRESETS[name]);
 }
