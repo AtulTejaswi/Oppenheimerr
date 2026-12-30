@@ -115,6 +115,30 @@ Check the model names in the provider consoles before you deploy. They are set i
 4. Deploy, wait for the first build, then open the `onrender.com` URL in a private window. Put it at the top of this README.
 5. Note: the free service sleeps after 15 idle minutes. The first request wakes it and may take up to a minute.
 
+### Smoke check after deploy
+
+One small script checks a running URL end to end. It needs no API key.
+
+```bash
+.venv/Scripts/python scripts/smoke.py https://your-app.onrender.com
+# or
+.venv/Scripts/python scripts/smoke.py --url https://your-app.onrender.com --wait 90
+# or set OPSLEDGER_URL and run it with no argument
+```
+
+What it does:
+
+1. Polls `GET /api/health` until it answers (this wakes a sleeping free host). `--wait` sets the limit in seconds; default 60.
+2. Reads `GET /api/state` and counts the refunds.
+3. Posts a refund request to `POST /api/chat` for the first eligible demo order in `ORD-1019`, `ORD-1006`, `ORD-1004`, `ORD-1009`, `ORD-1017`, `ORD-1015`.
+4. Confirms that proposal with `POST /api/proposals/{id}/confirm`.
+5. Confirms the same proposal again and expects HTTP 409 (no second refund).
+6. Re-reads `GET /api/state` and checks that exactly one new refund row exists.
+
+It prints one line per step with `OK`, `SKIP` or `FAIL`, then `PASS`. Exit code 0 means all checks passed; 1 means a check failed; 2 means the URL was missing.
+
+The script writes one real refund to the target database. Run it on a demo deployment or click **Reset demo data** before and after. A second run works too: it skips orders that already have a refund and uses the next eligible one.
+
 ## Run the tests, and the pass-rate table
 
 Unit tests (rules, tools, retrieval, agent, API):
@@ -173,6 +197,8 @@ evals/
   cases.py          15 eval cases
   run_evals.py      eval runner
   results/latest.json
+scripts/
+  smoke.py          post-deploy check against a URL (health, chat, confirm, state)
 requirements.txt    pinned dependencies
 .env.example        environment variable names (no keys)
 render.yaml         Render Blueprint

@@ -112,6 +112,7 @@ LLM (`app/llm.py`) is optional: Gemini first, Groq fallback, OpenAI-compatible H
 | `tests/*.py` | 76 pytest tests, including `test_llm.py` (LLM client and tool loop against a local stand-in API) |
 | `evals/cases.py` | 15 eval cases, 3 per group |
 | `evals/run_evals.py` | eval runner, writes `evals/results/latest.json` |
+| `scripts/smoke.py` | post-deploy smoke check: health, chat, one confirm, double confirm (409), state |
 | `requirements.txt` | pinned dependencies |
 | `.env.example` | env variable names only |
 | `render.yaml` | Render Blueprint for one free service |
@@ -191,7 +192,11 @@ python -m venv .venv
 .venv/Scripts/python -m pytest -q
 .venv/Scripts/python evals/run_evals.py
 .venv/Scripts/python evals/run_evals.py --live-llm
+.venv/Scripts/python scripts/smoke.py https://your-app.onrender.com
+.venv/Scripts/python scripts/smoke.py --url http://127.0.0.1:8000 --wait 20
 ```
+
+Smoke script: writes one real refund to the target database (tries candidates `ORD-1019`, `ORD-1006`, `ORD-1004`, `ORD-1009`, `ORD-1017`, `ORD-1015` and skips ones that are already refunded). Exit code 0 pass, 1 fail, 2 missing URL.
 
 Deploy: GitHub public repo -> Render Blueprint (`render.yaml`) -> set `GEMINI_API_KEY` and `GROQ_API_KEY` as secrets.
 

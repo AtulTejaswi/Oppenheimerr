@@ -31,6 +31,7 @@ Push the repo to GitHub (`Oppenheimerr`, public), then deploy on Render with `re
 | Live app: one page, presets, chaos toggle, pop-up, read-only tables, phone layout | code done (server starts locally and the API was tested; the page was not viewed in a browser — see Known bugs) |
 | Reset demo data button with its own confirmation | done (pytest `test_reset_demo_data`; UI modal in `index.html`/`app.js`) |
 | LLM path (`app/llm.py`, agent tool loop) | done for protocol mechanics (pytest `tests/test_llm.py`, 10 tests against a local stand-in API; found and fixed a `tool_call_id` bug). Live Gemini/Groq not called and console model names not checked — see Known bugs. |
+| Post-deploy smoke script (`scripts/smoke.py`) | done (ran against a local server twice: 0 exit; repeat run skipped the refunded order; missing URL exits 2; dead URL exits 1. Not yet run against Render.) |
 | README (11 sections, pass-rate table, empty post-mortem) | done |
 | CONTEXT.md, PROGRESS.md | done |
 | `.env.example`, pinned requirements, no secrets | done |
@@ -61,6 +62,12 @@ Push the repo to GitHub (`Oppenheimerr`, public), then deploy on Render with `re
 Notes from the first build (fixed before the first eval run, not eval failures): the addendum effective date format in the policy file did not match the parser, so electronics window was 30 instead of 15; `RANK` gave each category policy a different number instead of sharing rank 6; `"the shipment was cancelled"` parsed as `cancellation` instead of `not_delivered`; the abstention coverage threshold needed to be 0.7 to abstain on "automobiles". Tests were corrected to match the policy documents, not the other way round.
 
 ## Session log (newest first)
+
+### 30 December 2026 — post-deploy smoke script
+
+- Added `scripts/smoke.py`: polls `/api/health` (cold-start wait), reads `/api/state`, posts a chat refund request, confirms the proposal once, checks a second confirm returns 409, and checks exactly one new refund row.
+- Local runs against uvicorn: pass (exit 0); a second run skipped the already refunded `ORD-1019` and used `ORD-1006`; no URL exits 2; unreachable URL exits 1.
+- Documented in README ("Smoke check after deploy") and CONTEXT (folder map, commands). Not yet run against the Render URL.
 
 ### 30 December 2026 — LLM path check
 
